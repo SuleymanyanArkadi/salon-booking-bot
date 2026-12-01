@@ -41,6 +41,14 @@ class Confirm(CallbackData, prefix="ok"):
     at: int
 
 
+class Pay(CallbackData, prefix="pay"):
+    booking: int
+
+
+class Release(CallbackData, prefix="rel"):
+    booking: int
+
+
 def money(minor: int, currency: str) -> str:
     amount = f"{minor / 100:,.2f}".removesuffix(".00")
     return f"{amount} {currency}"
@@ -98,6 +106,13 @@ def confirm(choice: PickTime, day: date) -> InlineKeyboardMarkup:
         text="« Back",
         callback_data=PickDay(service=choice.service, staff=choice.staff, day=day.isoformat()),
     )
+    return builder.adjust(1).as_markup()
+
+
+def demo_payment(booking_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="💳 Pay (demo)", callback_data=Pay(booking=booking_id))
+    builder.button(text="Cancel", callback_data=Release(booking=booking_id))
     return builder.adjust(1).as_markup()
 
 

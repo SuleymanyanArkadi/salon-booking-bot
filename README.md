@@ -2,21 +2,26 @@
 
 A Telegram bot that lets a salon take bookings and prepayments around the clock.
 
-**Status: in development.** Clients can book in the chat and see their upcoming
-bookings. Payments, reminders, cancellation and the admin panel are not built
-yet.
+**Status: in development.** Clients can book in the chat, pay with a demo
+payment and see their upcoming bookings. Reminders, cancellation of paid
+bookings and the admin panel are not built yet.
+
+**Payment is simulated: no money is charged and no payment gateway is
+connected.** A real provider plugs in by calling `confirm_payment` once it has
+received the money.
 
 ## What a client does
 
-`/book` → service → specialist → day → time → confirm. `/mybookings` lists
-upcoming appointments.
+`/book` → service → specialist → day → time → confirm → pay. `/mybookings`
+lists upcoming appointments.
 
 ## How booking works
 
 - Staff have weekly working hours and time off; times are stored in UTC and
   shown in the business timezone
-- Pressing a confirm button twice creates one booking
-- Unpaid slot holds (used once payments are added) expire after 15 minutes
+- Pressing a button twice creates one booking
+- A chosen slot is held for 15 minutes, then freed if it is not paid
+- A client can hold only one unpaid slot at a time
 - PostgreSQL itself rejects overlapping bookings for the same person, so two
   simultaneous requests cannot both succeed
 

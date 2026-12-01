@@ -118,7 +118,7 @@ async def hold_slot(
     return booking
 
 
-async def book(
+async def reserve(
     session: AsyncSession,
     settings: BusinessSettings,
     user_id: int,
@@ -127,28 +127,77 @@ async def book(
     starts_at: datetime,
     now: datetime,
 ) -> Booking:
-    """Books a slot without payment. Repeating the same request returns the same booking."""
-    existing = await find_confirmed(session, user_id, staff_id, service_id, starts_at)
+    """Holds a slot for payment. Repeating the same request returns the same booking.
+
+    A client keeps one unpaid hold at a time, so nobody can block the calendar
+    by selecting many times without paying.
+    """
+    existing = await find_active(session, user_id, staff_id, service_id, starts_at, now)
     if existing:
         return existing
-    booking = await hold_slot(session, settings, user_id, staff_id, service_id, starts_at, now)
-    booking.status = "confirmed"
-    booking.expires_at = None
-    return booking
+    await session.execute(
+        update(Booking)
+        .where(Booking.user_id == user_id, Booking.status == "pending")
+        .values(status="cancelled")
+    )
+    return await hold_slot(session, settings, user_id, staff_id, service_id, starts_at, now)
 
 
-async def find_confirmed(
-    session: AsyncSession, user_id: int, staff_id: int, service_id: int, starts_at: datetime
+async def find_active(
+    session: AsyncSession,
+    user_id: int,
+    staff_id: int,
+    service_id: int,
+    starts_at: datetime,
+    now: datetime,
 ) -> Booking | None:
+    """The client's paid booking, or unexpired hold, for exactly this choice."""
     return await session.scalar(
         select(Booking).where(
             Booking.user_id == user_id,
             Booking.staff_id == staff_id,
             Booking.service_id == service_id,
             Booking.starts_at == starts_at,
-            Booking.status == "confirmed",
+            (Booking.status == "confirmed")
+            | ((Booking.status == "pending") & (Booking.expires_at > now)),
         )
     )
+
+
+async def confirm_payment(
+    session: AsyncSession, booking_id: int, user_id: int, now: datetime
+) -> Booking | None:
+    """Turns an unexpired hold into a confirmed booking. Call it once money is received.
+
+    Returns None if there is nothing to confirm. Safe to call twice.
+    """
+    # One conditional UPDATE, so a hold cannot be paid and expired at the same time.
+    await session.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking_id,
+            Booking.user_id == user_id,
+            Booking.status == "pending",
+            Booking.expires_at > now,
+        )
+        .values(status="confirmed", expires_at=None)
+    )
+    return await session.scalar(
+        select(Booking).where(
+            Booking.id == booking_id, Booking.user_id == user_id, Booking.status == "confirmed"
+        )
+    )
+
+
+async def release_hold(session: AsyncSession, booking_id: int, user_id: int) -> bool:
+    """Frees an unpaid hold. A confirmed booking is not touched."""
+    released = await session.scalar(
+        update(Booking)
+        .where(Booking.id == booking_id, Booking.user_id == user_id, Booking.status == "pending")
+        .values(status="cancelled")
+        .returning(Booking.id)
+    )
+    return released is not None
 
 
 async def _offered_service(session: AsyncSession, staff_id: int, service_id: int) -> Service | None:

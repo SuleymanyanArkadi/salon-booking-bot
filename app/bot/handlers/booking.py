@@ -1,4 +1,8 @@
-"""The booking conversation: service → staff → day → time → confirm."""
+"""The booking conversation: service → staff → day → time → confirm → pay.
+
+Payment is simulated. A real provider only has to call `confirm_payment`
+after it has received the money.
+"""
 
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
@@ -14,7 +18,14 @@ from app.config import BusinessSettings
 from app.db.models import Service, Staff
 from app.db.users import upsert_user
 from app.services import catalog
-from app.services.booking import SlotUnavailable, available_slots, book, find_confirmed
+from app.services.booking import (
+    SlotUnavailable,
+    available_slots,
+    confirm_payment,
+    find_active,
+    release_hold,
+    reserve,
+)
 
 router = Router()
 Sessions = async_sessionmaker[AsyncSession]
@@ -129,12 +140,12 @@ async def confirm(
     try:
         async with sessions.begin() as session:
             await upsert_user(session, user.id, user.full_name, user.username)
-            await book(session, settings, *choice, starts_at, datetime.now(UTC))
+            booking = await reserve(session, settings, *choice, starts_at, datetime.now(UTC))
     except SlotUnavailable:
         # A double tap can lose the race against its own first request.
         async with sessions() as session:
-            mine = await find_confirmed(session, *choice, starts_at)
-        if not mine:
+            booking = await find_active(session, *choice, starts_at, datetime.now(UTC))
+        if booking is None:
             # Telegram accepts one answer per button press: the alert is that answer.
             await query.answer("Sorry, this time has just been taken.", show_alert=True)
             screen = await _times_screen(
@@ -148,10 +159,52 @@ async def confirm(
             return
 
     async with sessions() as session:
-        summary = await _summary(
-            session, settings, callback_data.service, callback_data.staff, starts_at
+        summary = await _summary(session, settings, booking.service_id, booking.staff_id, starts_at)
+    if booking.status == "confirmed":
+        await _show(query, _booked(summary), None)
+        return
+    until = booking.expires_at.astimezone(ZoneInfo(settings.business_timezone))
+    await _show(
+        query,
+        f"🧾 Demo invoice. No money is charged.\n\n{summary}\n\n"
+        f"This time is held for you until {until:%H:%M}.",
+        kb.demo_payment(booking.id),
+    )
+
+
+@router.callback_query(kb.Pay.filter(), F.from_user)
+async def pay(
+    query: CallbackQuery,
+    callback_data: kb.Pay,
+    sessions: Sessions,
+    settings: BusinessSettings,
+) -> None:
+    async with sessions.begin() as session:
+        booking = await confirm_payment(
+            session, callback_data.booking, query.from_user.id, datetime.now(UTC)
         )
-    await _show(query, f"✅ You are booked!\n\n{summary}\n\nSee /mybookings.", None)
+    if booking is None:
+        await query.answer("This hold has expired. Use /book to choose again.", show_alert=True)
+        await _edit(query, "The time was not booked. Use /book to start again.", None)
+        return
+    async with sessions() as session:
+        starts_at = booking.starts_at.astimezone(ZoneInfo(settings.business_timezone))
+        summary = await _summary(session, settings, booking.service_id, booking.staff_id, starts_at)
+    await _show(query, _booked(summary), None)
+
+
+@router.callback_query(kb.Release.filter(), F.from_user)
+async def release(query: CallbackQuery, callback_data: kb.Release, sessions: Sessions) -> None:
+    async with sessions.begin() as session:
+        released = await release_hold(session, callback_data.booking, query.from_user.id)
+    if not released:
+        await query.answer("There is nothing to cancel.", show_alert=True)
+        return
+    await _show(query, "Cancelled. The time is free again. Use /book to start over.", None)
+
+
+def _booked(summary: str | None) -> str:
+    return f"✅ Paid (demo). You are booked!\n\n{summary}\n\nSee /mybookings."
 
 
 def _local(timestamp: int, settings: BusinessSettings) -> datetime:
