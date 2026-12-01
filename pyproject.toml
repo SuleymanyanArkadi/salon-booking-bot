@@ -1,7 +1,7 @@
 [project]
 name = "salon-booking-bot"
 version = "0.1.0"
-description = "Telegram booking bot with payments and an admin panel"
+description = "Telegram appointment booking bot with demo payments, reminders and an admin panel"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
