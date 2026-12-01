@@ -18,6 +18,8 @@ class BusinessSettings(BaseSettings):
     hold_minutes: int = 15  # how long an unpaid booking keeps its slot
     booking_horizon_days: int = 14
     currency: str = "AMD"
+    reminder_hours: int = 24  # how long before the visit to remind
+    cancel_notice_hours: int = 2  # latest a client can cancel online
 
 
 class Settings(DatabaseSettings, BusinessSettings):

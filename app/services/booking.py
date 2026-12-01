@@ -200,6 +200,26 @@ async def release_hold(session: AsyncSession, booking_id: int, user_id: int) -> 
     return released is not None
 
 
+async def cancel_booking(
+    session: AsyncSession, booking_id: int, user_id: int, now: datetime, notice: timedelta
+) -> bool:
+    """Cancels the client's paid booking if there is enough notice. Safe to call twice."""
+    await session.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking_id,
+            Booking.user_id == user_id,
+            Booking.status == "confirmed",
+            Booking.starts_at >= now + notice,
+        )
+        .values(status="cancelled")
+    )
+    status = await session.scalar(
+        select(Booking.status).where(Booking.id == booking_id, Booking.user_id == user_id)
+    )
+    return status == "cancelled"
+
+
 async def _offered_service(session: AsyncSession, staff_id: int, service_id: int) -> Service | None:
     """The service, if both it and the staff member are active and linked."""
     return await session.scalar(

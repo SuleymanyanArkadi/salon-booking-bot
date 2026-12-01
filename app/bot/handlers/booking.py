@@ -4,7 +4,7 @@ Payment is simulated. A real provider only has to call `confirm_payment`
 after it has received the money.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
@@ -21,6 +21,7 @@ from app.services import catalog
 from app.services.booking import (
     SlotUnavailable,
     available_slots,
+    cancel_booking,
     confirm_payment,
     find_active,
     release_hold,
@@ -48,17 +49,45 @@ async def start_booking(message: Message, sessions: Sessions, settings: Business
 async def my_bookings(message: Message, sessions: Sessions, settings: BusinessSettings) -> None:
     if message.from_user is None:
         return
-    async with sessions() as session:
-        rows = await catalog.upcoming_bookings(session, message.from_user.id, datetime.now(UTC))
-    if not rows:
-        await message.answer("You have no upcoming bookings. Use /book to make one.")
+    text, markup = await _bookings_screen(sessions, settings, message.from_user.id)
+    await message.answer(text, reply_markup=markup, parse_mode=None)
+
+
+@router.callback_query(kb.MyBookings.filter(), F.from_user)
+async def back_to_my_bookings(
+    query: CallbackQuery, sessions: Sessions, settings: BusinessSettings
+) -> None:
+    await _show(query, *await _bookings_screen(sessions, settings, query.from_user.id))
+
+
+@router.callback_query(kb.AskCancel.filter())
+async def ask_cancel(query: CallbackQuery, callback_data: kb.AskCancel) -> None:
+    await _show(query, "Cancel this booking?", kb.confirm_cancel(callback_data.booking))
+
+
+@router.callback_query(kb.Cancel.filter(), F.from_user)
+async def cancel(
+    query: CallbackQuery,
+    callback_data: kb.Cancel,
+    sessions: Sessions,
+    settings: BusinessSettings,
+) -> None:
+    notice = timedelta(hours=settings.cancel_notice_hours)
+    async with sessions.begin() as session:
+        cancelled = await cancel_booking(
+            session, callback_data.booking, query.from_user.id, datetime.now(UTC), notice
+        )
+    if not cancelled:
+        await query.answer(
+            "It is too late to cancel online. Please contact the salon.", show_alert=True
+        )
+        await _edit(query, *await _bookings_screen(sessions, settings, query.from_user.id))
         return
-    zone = ZoneInfo(settings.business_timezone)
-    lines = [
-        f"• {booking.starts_at.astimezone(zone):%a %d %b, %H:%M}: {service.name} with {staff.name}"
-        for booking, service, staff in rows
-    ]
-    await message.answer("Your upcoming bookings:\n" + "\n".join(lines), parse_mode=None)
+    await _show(
+        query,
+        "Booking cancelled. No money was charged in this demo, so there is nothing to refund.",
+        None,
+    )
 
 
 @router.callback_query(kb.Menu.filter())
@@ -227,6 +256,23 @@ async def _summary(
         f"{starts_at:%A %d %B, %H:%M} ({service.duration_minutes} min)\n"
         f"Price: {kb.money(service.price_minor, settings.currency)}"
     )
+
+
+async def _bookings_screen(
+    sessions: Sessions, settings: BusinessSettings, user_id: int
+) -> tuple[str, InlineKeyboardMarkup | None]:
+    async with sessions() as session:
+        rows = await catalog.upcoming_bookings(session, user_id, datetime.now(UTC))
+    if not rows:
+        return "You have no upcoming bookings. Use /book to make one.", None
+    zone = ZoneInfo(settings.business_timezone)
+    items = [(b.id, b.starts_at.astimezone(zone), service, staff) for b, service, staff in rows]
+    lines = [
+        f"• {at:%a %d %b, %H:%M}: {service.name} with {staff.name}"
+        for _, at, service, staff in items
+    ]
+    markup = kb.my_bookings([(booking_id, at) for booking_id, at, _, _ in items])
+    return "Your upcoming bookings:\n" + "\n".join(lines), markup
 
 
 async def _times_screen(

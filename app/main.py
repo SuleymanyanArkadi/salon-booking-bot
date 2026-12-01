@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 
 from aiogram import Bot
@@ -6,6 +7,7 @@ from aiogram.types import BotCommand
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.bot.dispatcher import build_dispatcher
+from app.bot.reminders import run_reminders
 from app.config import Settings
 
 
@@ -14,7 +16,9 @@ async def main() -> None:
     settings = Settings()
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     bot = Bot(settings.bot_token.get_secret_value())
-    dispatcher = build_dispatcher(async_sessionmaker(engine, expire_on_commit=False), settings)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    dispatcher = build_dispatcher(sessions, settings)
+    reminders = asyncio.create_task(run_reminders(bot, sessions, settings))
     try:
         await bot.set_my_commands(
             [
@@ -24,6 +28,10 @@ async def main() -> None:
         )
         await dispatcher.start_polling(bot)
     finally:
+        reminders.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await reminders
+        await bot.session.close()
         await engine.dispose()
 
 

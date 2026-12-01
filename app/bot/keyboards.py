@@ -49,6 +49,18 @@ class Release(CallbackData, prefix="rel"):
     booking: int
 
 
+class MyBookings(CallbackData, prefix="mine"):
+    pass
+
+
+class AskCancel(CallbackData, prefix="ask"):
+    booking: int
+
+
+class Cancel(CallbackData, prefix="cancel"):
+    booking: int
+
+
 def money(minor: int, currency: str) -> str:
     amount = f"{minor / 100:,.2f}".removesuffix(".00")
     return f"{amount} {currency}"
@@ -113,6 +125,24 @@ def demo_payment(booking_id: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="💳 Pay (demo)", callback_data=Pay(booking=booking_id))
     builder.button(text="Cancel", callback_data=Release(booking=booking_id))
+    return builder.adjust(1).as_markup()
+
+
+def my_bookings(items: list[tuple[int, datetime]]) -> InlineKeyboardMarkup:
+    """One cancel button per booking; times are already in the business timezone."""
+    builder = InlineKeyboardBuilder()
+    for booking_id, starts_at in items:
+        builder.button(
+            text=f"Cancel {starts_at:%a %d %b %H:%M}",
+            callback_data=AskCancel(booking=booking_id),
+        )
+    return builder.adjust(1).as_markup()
+
+
+def confirm_cancel(booking_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Yes, cancel it", callback_data=Cancel(booking=booking_id))
+    builder.button(text="« Keep it", callback_data=MyBookings())
     return builder.adjust(1).as_markup()
 
 

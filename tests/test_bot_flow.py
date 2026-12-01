@@ -1,6 +1,6 @@
 """Drives the real dispatcher with fake Telegram updates and records what the bot sends."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiogram import Bot
@@ -177,6 +177,50 @@ async def test_second_client_is_told_the_time_is_taken(chat, sessions):
     assert answers == [("Sorry, this time has just been taken.", True)]
     assert "Choose a time" in edited(sent).text
     assert await bookings(sessions) == [(ANN.id, "pending")]
+
+
+async def move_booking(sessions, starts_in: timedelta) -> None:
+    async with sessions.begin() as session:
+        starts_at = datetime.now(UTC) + starts_in
+        await session.execute(
+            update(Booking).values(starts_at=starts_at, ends_at=starts_at + timedelta(hours=1))
+        )
+
+
+async def book_and_pay(chat: Chatter, sessions) -> dict[str, str]:
+    invoice = await reach_invoice(chat)
+    await chat.tap(invoice["💳 Pay (demo)"])
+    # The first free slot may be minutes away, so the result would depend on the clock.
+    await move_booking(sessions, timedelta(days=3))
+    return buttons(await chat.say("/mybookings"))
+
+
+async def test_client_cancels_after_confirming(chat, sessions):
+    (ask,) = (await book_and_pay(chat, sessions)).values()
+    question = buttons(edited(await chat.tap(ask)))
+
+    kept = edited(await chat.tap(question["« Keep it"]))
+    assert "Your upcoming bookings" in kept.text
+    assert await bookings(sessions) == [(ANN.id, "confirmed")]
+
+    first = edited(await chat.tap(question["Yes, cancel it"]))
+    second = edited(await chat.tap(question["Yes, cancel it"]))
+    assert "Booking cancelled" in first.text and "Booking cancelled" in second.text
+    assert await bookings(sessions) == [(ANN.id, "cancelled")]
+    assert "no upcoming bookings" in (await chat.say("/mybookings")).text
+
+
+async def test_cannot_cancel_late_or_someone_elses_booking(chat, sessions):
+    (ask,) = (await book_and_pay(chat, sessions)).values()
+    yes = buttons(edited(await chat.tap(ask)))["Yes, cancel it"]
+    assert alerts(await chat.tap(yes, BOB))
+
+    await move_booking(sessions, timedelta(hours=1))
+
+    assert alerts(await chat.tap(yes)) == [
+        "It is too late to cancel online. Please contact the salon."
+    ]
+    assert await bookings(sessions) == [(ANN.id, "confirmed")]
 
 
 async def test_no_bookings_yet(chat):
