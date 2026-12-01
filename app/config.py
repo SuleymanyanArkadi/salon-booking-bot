@@ -10,5 +10,13 @@ class DatabaseSettings(BaseSettings):
     database_url: str
 
 
+class BusinessSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    business_timezone: str = "Asia/Yerevan"
+    slot_step_minutes: int = 30
+    hold_minutes: int = 15  # how long an unpaid booking keeps its slot
+
+
 class Settings(DatabaseSettings):
     bot_token: SecretStr
