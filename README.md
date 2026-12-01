@@ -2,15 +2,21 @@
 
 A Telegram bot that lets a salon take bookings and prepayments around the clock.
 
-**Status: in development.** The bot answers `/start`. Free slot calculation and
-booking holds are implemented and tested, but there are no chat screens for them
-yet. Payments, reminders and the admin panel are not built.
+**Status: in development.** Clients can book in the chat and see their upcoming
+bookings. Payments, reminders, cancellation and the admin panel are not built
+yet.
+
+## What a client does
+
+`/book` → service → specialist → day → time → confirm. `/mybookings` lists
+upcoming appointments.
 
 ## How booking works
 
 - Staff have weekly working hours and time off; times are stored in UTC and
   shown in the business timezone
-- A chosen slot is held for 15 minutes, then freed if it is not paid
+- Pressing a confirm button twice creates one booking
+- Unpaid slot holds (used once payments are added) expire after 15 minutes
 - PostgreSQL itself rejects overlapping bookings for the same person, so two
   simultaneous requests cannot both succeed
 

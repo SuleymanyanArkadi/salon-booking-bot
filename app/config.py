@@ -16,7 +16,9 @@ class BusinessSettings(BaseSettings):
     business_timezone: str = "Asia/Yerevan"
     slot_step_minutes: int = 30
     hold_minutes: int = 15  # how long an unpaid booking keeps its slot
+    booking_horizon_days: int = 14
+    currency: str = "AMD"
 
 
-class Settings(DatabaseSettings):
+class Settings(DatabaseSettings, BusinessSettings):
     bot_token: SecretStr

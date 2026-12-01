@@ -118,6 +118,39 @@ async def hold_slot(
     return booking
 
 
+async def book(
+    session: AsyncSession,
+    settings: BusinessSettings,
+    user_id: int,
+    staff_id: int,
+    service_id: int,
+    starts_at: datetime,
+    now: datetime,
+) -> Booking:
+    """Books a slot without payment. Repeating the same request returns the same booking."""
+    existing = await find_confirmed(session, user_id, staff_id, service_id, starts_at)
+    if existing:
+        return existing
+    booking = await hold_slot(session, settings, user_id, staff_id, service_id, starts_at, now)
+    booking.status = "confirmed"
+    booking.expires_at = None
+    return booking
+
+
+async def find_confirmed(
+    session: AsyncSession, user_id: int, staff_id: int, service_id: int, starts_at: datetime
+) -> Booking | None:
+    return await session.scalar(
+        select(Booking).where(
+            Booking.user_id == user_id,
+            Booking.staff_id == staff_id,
+            Booking.service_id == service_id,
+            Booking.starts_at == starts_at,
+            Booking.status == "confirmed",
+        )
+    )
+
+
 async def _offered_service(session: AsyncSession, staff_id: int, service_id: int) -> Service | None:
     """The service, if both it and the staff member are active and linked."""
     return await session.scalar(

@@ -15,4 +15,7 @@ async def start(message: Message, sessions: async_sessionmaker[AsyncSession]) ->
         return
     async with sessions.begin() as session:
         await upsert_user(session, user.id, user.full_name, user.username)
-    await message.answer(f"Hi, {user.first_name}! Online booking is coming soon.", parse_mode=None)
+    await message.answer(
+        f"Hi, {user.first_name}! Use /book to make an appointment or /mybookings to see yours.",
+        parse_mode=None,
+    )
