@@ -2,8 +2,8 @@
 
 A Telegram bot that lets a salon take bookings and prepayments around the clock.
 
-**Status: in development.** Booking, demo payment, reminders and cancellation
-work. The admin panel is not built yet.
+**Status: in development.** Booking, demo payment, reminders, cancellation and
+the admin panel work. Deployment notes and screenshots are still to come.
 
 **Payment is simulated: no money is charged and no payment gateway is
 connected.** A real provider plugs in by calling `confirm_payment` once it has
@@ -14,6 +14,20 @@ received the money.
 `/book` → service → specialist → day → time → confirm → pay. `/mybookings`
 lists upcoming appointments and lets the client cancel one, up to 2 hours before
 it starts. A reminder arrives 24 hours before the visit.
+
+## What the owner does
+
+Send `/myid` to the bot, put the number into `ADMIN_IDS` and restart. Then, in a
+private chat:
+
+- `/admin`: bookings for today or the next 7 days (cancel one and the client is
+  notified), switch services on and off, see and remove time off
+- `/addservice Name; minutes; price; Anna, Mariam`
+- `/timeoff Anna 2027-03-01 2027-03-05`: blocks those days and lists bookings
+  already made in them, without cancelling them
+
+Specialists and their weekly hours come from the demo data; there are no chat
+screens to edit them.
 
 ## How booking works
 
